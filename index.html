@@ -1,0 +1,498 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>DEI — Daily Emotional Index</title>
+
+<!-- Chart.js CDN -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+  :root{
+    --bg:#0f1724; --card:#0b1220; --accent:#5eead4; --muted:#94a3b8; --text:#e6eef8;
+    --danger:#fb7185; --ok:#60a5fa;
+  }
+  html,body{height:100%;margin:0;font-family:Inter,system-ui,-apple-system,Segoe UI,Roboto,"Helvetica Neue",Arial;}
+  body{background:linear-gradient(180deg,#071028 0%, #071322 100%); color:var(--text); padding:18px; box-sizing:border-box;}
+  .app{max-width:940px;margin:0 auto;}
+  header{display:flex;gap:12px;align-items:center;justify-content:space-between;margin-bottom:18px;}
+  h1{font-size:20px;margin:0}
+  p.lead{margin:0;color:var(--muted);font-size:14px;}
+  .grid{display:grid;grid-template-columns:1fr 360px;gap:16px;}
+  @media (max-width:900px){.grid{grid-template-columns:1fr;}}
+  .card{background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01)); padding:14px;border-radius:12px;box-shadow: 0 6px 18px rgba(2,6,23,0.6);}
+  .checkin .question{display:flex;align-items:center;justify-content:space-between;padding:10px 0;border-bottom:1px dashed rgba(255,255,255,0.03);}
+  .question:last-child{border-bottom:0;}
+  .qleft{display:flex;gap:10px;align-items:center;}
+  .qtitle{font-size:15px;}
+  .buttons{display:flex;gap:8px;}
+  .btn{min-width:44px;height:44px;border-radius:10px;border:0;display:flex;align-items:center;justify-content:center;cursor:pointer;background:transparent;color:var(--muted);font-size:16px;}
+  .btn[data-value="0"]{opacity:0.85}
+  .btn.selected{background:rgba(94,234,212,0.08);color:var(--accent);box-shadow:0 4px 10px rgba(94,234,212,0.06);border:1px solid rgba(94,234,212,0.08);}
+  .scorebar{display:flex;align-items:center;gap:12px;margin-top:12px;}
+  .bigscore{font-size:32px;font-weight:700;}
+  .subscores{display:flex;gap:8px;flex-wrap:wrap;}
+  .pill{padding:6px 10px;border-radius:999px;background:rgba(255,255,255,0.02);color:var(--muted);font-size:13px;}
+  .controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;}
+  .linkbtn{background:transparent;border:1px solid rgba(255,255,255,0.04);color:var(--muted);padding:8px 10px;border-radius:8px;cursor:pointer;}
+  .chartwrap{height:220px;}
+  .history{display:grid;grid-template-columns:repeat(7,1fr);gap:6px;margin-top:12px;}
+  .day{height:48px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:13px;color:var(--muted);background:rgba(255,255,255,0.01);}
+  .day[data-score]{background:linear-gradient(0deg,rgba(255,255,255,0.02),rgba(255,255,255,0.01));}
+  .note{font-size:13px;color:var(--muted);margin-top:8px;}
+  footer{margin-top:16px;color:var(--muted);font-size:12px;text-align:center}
+  /* small helper */
+  .muted{color:var(--muted)}
+  .danger{color:var(--danger)}
+  .ok{color:var(--ok)}
+  input[type="file"]{display:none}
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div>
+      <h1>DEI — Daily Emotional Index</h1>
+      <p class="lead">7-question daily check-in. Quick. Private. Track trends.</p>
+    </div>
+    <div style="text-align:right">
+      <div class="muted">Today: <strong id="todayLabel"></strong></div>
+      <div style="margin-top:6px;font-size:13px" class="muted">Local storage saved</div>
+    </div>
+  </header>
+
+  <div class="grid">
+
+    <!-- LEFT: Check-in + Summary -->
+    <main>
+      <section class="card checkin" aria-labelledby="checkinTitle">
+        <h2 id="checkinTitle" style="margin-top:0">Daily Check-in</h2>
+
+        <div id="questions"></div>
+
+        <div class="scorebar">
+          <div>
+            <div class="bigscore" id="totalScore">— / 21</div>
+            <div class="muted" id="interpretation">No data yet</div>
+          </div>
+          <div style="margin-left:auto" class="subscores" id="subscores"></div>
+        </div>
+
+        <div class="controls">
+          <button class="linkbtn" id="saveBtn">Save Today</button>
+          <button class="linkbtn" id="clearBtn">Clear Today</button>
+          <button class="linkbtn" id="exportJSON">Export JSON</button>
+          <button class="linkbtn" id="exportCSV">Export CSV</button>
+          <label class="linkbtn" for="importFile" style="cursor:pointer">Import JSON</label>
+          <input type="file" id="importFile" accept="application/json" />
+          <button class="linkbtn" id="notifyToggle">Enable Reminder</button>
+        </div>
+
+        <p class="note">Scoring: 0–21. Interpretation: 0–4 Stable · 5–9 Mild · 10–14 Moderate · 15–21 High distress</p>
+      </section>
+
+      <section class="card" style="margin-top:14px;">
+        <h3 style="margin:0 0 8px 0">Weekly Summary (last 7 days)</h3>
+        <div id="weeklySummary" class="muted">No entries yet</div>
+      </section>
+    </main>
+
+    <!-- RIGHT: Chart + History -->
+    <aside>
+      <section class="card">
+        <h3 style="margin:0 0 8px 0">Trend (30 days)</h3>
+        <div class="chartwrap">
+          <canvas id="trendChart"></canvas>
+        </div>
+      </section>
+
+      <section class="card" style="margin-top:14px;">
+        <h3 style="margin:0 0 8px 0">Last 7 days</h3>
+        <div class="history" id="historyGrid"></div>
+      </section>
+    </aside>
+  </div>
+
+  <footer>
+    Built for quick mood tracking • Export/Import available • Data stored locally on your device
+  </footer>
+</div>
+
+<script>
+/* ---------- Config & Questions ---------- */
+const QUESTIONS = [
+  {id: 'q1', text: 'Felt down, sad, or low today?'},
+  {id: 'q2', text: 'Felt anxious, worried, or on edge?'},
+  {id: 'q3', text: 'Trouble getting motivated or staying focused?'},
+  {id: 'q4', text: 'Felt low energy or tired even when rested?'},
+  {id: 'q5', text: 'Felt stressed, overwhelmed, or tense?'},
+  {id: 'q6', text: 'Felt irritable or easily frustrated?'},
+  {id: 'q7', text: 'Reduced interest or enjoyment in things you normally like?'}
+];
+// mapping of question to subscores
+const SUBMAP = {
+  mood: ['q1','q2'],
+  energy: ['q3','q4'],
+  stress: ['q5','q6','q7']
+};
+
+const STORAGE_KEY = 'dei_entries_v1';
+
+/* ---------- Util ---------- */
+const todayKey = () => (new Date()).toISOString().slice(0,10);
+const readStorage = () => JSON.parse(localStorage.getItem(STORAGE_KEY)||'{}');
+const writeStorage = (obj) => localStorage.setItem(STORAGE_KEY, JSON.stringify(obj));
+
+/* ---------- UI Build ---------- */
+const questionsDiv = document.getElementById('questions');
+const subscoresDiv = document.getElementById('subscores');
+const totalScoreEl = document.getElementById('totalScore');
+const interpretationEl = document.getElementById('interpretation');
+const historyGrid = document.getElementById('historyGrid');
+const weeklySummary = document.getElementById('weeklySummary');
+const todayLabel = document.getElementById('todayLabel');
+
+todayLabel.textContent = todayKey();
+
+/* Build question cards */
+const state = { answers: {} }; // temporary check-in state
+
+function buildQuestions(){
+  questionsDiv.innerHTML = '';
+  QUESTIONS.forEach(q=>{
+    const wrap = document.createElement('div');
+    wrap.className = 'question';
+    wrap.setAttribute('data-q', q.id);
+
+    const left = document.createElement('div'); left.className='qleft';
+    const title = document.createElement('div'); title.className='qtitle';
+    title.textContent = q.text;
+    left.append(title);
+
+    const buttons = document.createElement('div'); buttons.className='buttons';
+    // 0..3 buttons
+    for(let v=0; v<=3; v++){
+      const b = document.createElement('button');
+      b.className='btn';
+      b.setAttribute('data-value', String(v));
+      b.setAttribute('aria-label', `${v}`);
+      // emoji guide (0 = calm/happy, 3 = bad)
+      const emojiMap = ['😌','🙂','😟','😣'];
+      b.innerHTML = `<div style="font-size:18px">${emojiMap[v]}<div style="font-size:12px;margin-top:2px">${v}</div></div>`;
+      b.addEventListener('click', ()=> {
+        selectAnswer(q.id, v);
+      });
+      buttons.appendChild(b);
+    }
+
+    wrap.appendChild(left);
+    wrap.appendChild(buttons);
+    questionsDiv.appendChild(wrap);
+  });
+}
+
+/* ---------- Interaction ---------- */
+function selectAnswer(qid, value){
+  state.answers[qid] = value;
+  // update UI selected state
+  const card = document.querySelector(`.question[data-q="${qid}"]`);
+  if(!card) return;
+  card.querySelectorAll('.btn').forEach(btn=>{
+    btn.classList.toggle('selected', btn.getAttribute('data-value') === String(value));
+  });
+  recomputePreview();
+}
+
+/* preview totals & subscores */
+function recomputePreview(){
+  const vals = QUESTIONS.map(q=> state.answers[q.id] ?? 0);
+  const total = vals.reduce((a,b)=>a+b,0);
+  totalScoreEl.textContent = `${total} / 21`;
+
+  // subscores
+  const mood = SUBMAP.mood.reduce((s,id)=> s + (state.answers[id] ?? 0), 0);
+  const energy = SUBMAP.energy.reduce((s,id)=> s + (state.answers[id] ?? 0), 0);
+  const stress = SUBMAP.stress.reduce((s,id)=> s + (state.answers[id] ?? 0), 0);
+
+  subscoresDiv.innerHTML = `
+    <div class="pill">Mood ${mood}/6</div>
+    <div class="pill">Energy ${energy}/6</div>
+    <div class="pill">Stress ${stress}/9</div>
+  `;
+
+  // interpretation
+  let interp = 'Stable';
+  if(total >= 15) interp = 'High distress';
+  else if(total >= 10) interp = 'Moderate difficulty';
+  else if(total >= 5) interp = 'Mild strain';
+  interpretationEl.textContent = interp;
+}
+
+/* ---------- Save / Load ---------- */
+function saveToday(){
+  const all = readStorage();
+  const key = todayKey();
+  // ensure every question has a numeric answer (default 0)
+  const answers = {};
+  QUESTIONS.forEach(q=> answers[q.id] = state.answers[q.id] ?? 0);
+  const total = Object.values(answers).reduce((a,b)=>a+b,0);
+  const entry = {
+    date: key,
+    total,
+    answers,
+    createdAt: new Date().toISOString()
+  };
+  all[key] = entry;
+  writeStorage(all);
+  renderAll();
+  alert('Saved today’s check-in.');
+}
+
+function clearToday(){
+  const all = readStorage();
+  const key = todayKey();
+  if(all[key]) delete all[key];
+  writeStorage(all);
+  // reset UI
+  state.answers = {};
+  buildQuestions();
+  recomputePreview();
+  renderAll();
+}
+
+/* ---------- History UI & Chart ---------- */
+let chart = null;
+function renderAll(){
+  // load today's saved answers into state if present
+  const all = readStorage();
+  const key = todayKey();
+  if(all[key] && all[key].answers){
+    state.answers = {...all[key].answers};
+  } else {
+    // leave state answers as-is (user may be mid-checkin)
+    state.answers = state.answers || {};
+  }
+  buildQuestions();
+  // reflect selected buttons for state.answers
+  Object.entries(state.answers).forEach(([qid,val])=>{
+    const card = document.querySelector(`.question[data-q="${qid}"]`);
+    if(card) card.querySelectorAll('.btn').forEach(btn=> btn.classList.toggle('selected', btn.getAttribute('data-value') === String(val)));
+  });
+  recomputePreview();
+
+  // history grid (last 7 days)
+  const last7 = getLastNDates(7);
+  historyGrid.innerHTML = '';
+  last7.forEach(d=>{
+    const el = document.createElement('div'); el.className='day';
+    const entry = all[d];
+    if(entry){
+      el.setAttribute('data-score', entry.total);
+      el.innerHTML = `<div style="text-align:center"><div style="font-weight:600">${entry.total}</div><div style="font-size:11px" class="muted">${d.slice(5)}</div></div>`;
+      if(entry.total >= 15) el.style.border = '1px solid rgba(251,113,133,0.12)';
+    } else {
+      el.innerHTML = `<div class="muted">${d.slice(5)}</div>`;
+    }
+    historyGrid.appendChild(el);
+  });
+
+  // chart (last 30)
+  const last30 = getLastNDates(30);
+  const labels = last30.map(d=> d.slice(5));
+  const data = last30.map(d => (all[d] ? all[d].total : null));
+  renderChart(labels, data);
+
+  // weekly summary
+  renderWeeklySummary(all);
+
+  // store a small last-saved timestamp
+  localStorage.setItem('dei_last_render', new Date().toISOString());
+}
+
+function getLastNDates(n){
+  const arr = [];
+  for(let i=n-1;i>=0;i--){
+    const d = new Date();
+    d.setDate(d.getDate()-i);
+    arr.push(d.toISOString().slice(0,10));
+  }
+  return arr;
+}
+
+function renderChart(labels, data){
+  const ctx = document.getElementById('trendChart').getContext('2d');
+  if(chart) chart.destroy();
+  chart = new Chart(ctx, {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [{
+        label: 'DEI score',
+        data,
+        spanGaps: true,
+        tension: 0.38,
+        fill: true,
+        backgroundColor: function(context){
+          const g = context.chart.data.datasets[0].data;
+          return 'rgba(96,165,250,0.07)';
+        },
+        borderColor: 'rgba(96,165,250,0.9)',
+        pointRadius: 4,
+        pointHoverRadius: 6
+      }]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      scales: {
+        y: { min: 0, max: 21, ticks: {stepSize:3} }
+      },
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: { label: ctx => `Score: ${ctx.raw ?? '—'}` } }
+      }
+    }
+  });
+}
+
+/* Weekly summary: averages and flags */
+function renderWeeklySummary(all){
+  const last7 = getLastNDates(7);
+  const nums = last7.map(d=> all[d] ? all[d].total : null).filter(x=> x!==null);
+  if(nums.length===0){
+    weeklySummary.textContent = 'No entries in the last 7 days.';
+    return;
+  }
+  const avg = (nums.reduce((a,b)=>a+b,0)/nums.length);
+  const max = Math.max(...nums);
+  const min = Math.min(...nums);
+  const concerning = nums.filter(n=> n>=15).length;
+  weeklySummary.innerHTML = `
+    <div>Entries: <strong>${nums.length}</strong> · Average: <strong>${avg.toFixed(1)}</strong></div>
+    <div style="margin-top:6px" class="muted">Range: ${min} — ${max} · Days ≥15: ${concerning}</div>
+  `;
+}
+
+/* ---------- Export / Import ---------- */
+function exportJSON(){
+  const all = readStorage();
+  const blob = new Blob([JSON.stringify(all, null, 2)], {type:'application/json'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = 'dei_entries.json'; document.body.appendChild(a); a.click(); a.remove();
+  URL.revokeObjectURL(url);
+}
+function exportCSV(){
+  const all = readStorage();
+  const rows = [['date','total','answers']];
+  Object.entries(all).sort().forEach(([date,entry])=>{
+    rows.push([date, entry.total, JSON.stringify(entry.answers).replace(/"/g,'""')]);
+  });
+  const csv = rows.map(r => r.map(c => `"${String(c).replace(/"/g,'""')}"`).join(',')).join('\n');
+  const blob = new Blob([csv], {type:'text/csv'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = 'dei_entries.csv'; document.body.appendChild(a); a.click(); a.remove();
+  URL.revokeObjectURL(url);
+}
+function importJSONFile(file){
+  if(!file) return;
+  const reader = new FileReader();
+  reader.onload = (ev) => {
+    try{
+      const parsed = JSON.parse(ev.target.result);
+      const existing = readStorage();
+      // merge (incoming overrides)
+      const merged = {...existing, ...parsed};
+      writeStorage(merged);
+      renderAll();
+      alert('Import complete.');
+    } catch(e){
+      alert('Invalid JSON import file.');
+    }
+  };
+  reader.readAsText(file);
+}
+
+/* ---------- Notifications (optional) ---------- */
+let remindEnabled = false;
+async function toggleReminders(){
+  if(!('Notification' in window)){
+    alert('Browser notifications not supported.');
+    return;
+  }
+  if(Notification.permission === 'granted'){
+    remindEnabled = !remindEnabled;
+    document.getElementById('notifyToggle').textContent = remindEnabled ? 'Disable Reminder' : 'Enable Reminder';
+    if(remindEnabled) scheduleReminder();
+  } else {
+    const perm = await Notification.requestPermission();
+    if(perm === 'granted'){
+      remindEnabled = true;
+      document.getElementById('notifyToggle').textContent = 'Disable Reminder';
+      scheduleReminder();
+    } else {
+      alert('Notifications blocked. Allow notifications in your browser to enable reminders.');
+    }
+  }
+}
+function scheduleReminder(){
+  // Note: browsers restrict exact scheduling; we do a simple check when app is open:
+  // If user hasn't saved today, show notice at 7pm local time while app is open.
+  // This is a lightweight in-page reminder; for robust scheduling use service workers / push.
+  clearInterval(window.__dei_reminder_interval);
+  window.__dei_reminder_interval = setInterval(()=>{
+    const h = (new Date()).getHours();
+    if(h === 19){ // 7pm
+      const all = readStorage();
+      const key = todayKey();
+      if(!all[key]){
+        new Notification('DEI reminder', {body: 'You haven’t saved a DEI check-in today — tap to record.'});
+      }
+    }
+  }, 60*1000); // every minute check hour
+}
+
+/* ---------- Initialization & Event Listeners ---------- */
+document.getElementById('saveBtn').addEventListener('click', saveToday);
+document.getElementById('clearBtn').addEventListener('click', clearToday);
+document.getElementById('exportJSON').addEventListener('click', exportJSON);
+document.getElementById('exportCSV').addEventListener('click', exportCSV);
+document.getElementById('importFile').addEventListener('change', (e)=> importJSONFile(e.target.files[0]));
+document.getElementById('notifyToggle').addEventListener('click', toggleReminders);
+
+// Keyboard friendly: numeric keys 0-3 fill currently focused question
+document.addEventListener('keydown', (e)=>{
+  if(document.activeElement && document.activeElement.tagName === 'INPUT') return;
+  const key = e.key;
+  if(['0','1','2','3'].includes(key)){
+    // find first question without answer (or the first)
+    const q = QUESTIONS.find(q=> !(state.answers[q.id] >= 0));
+    const toApply = q ? q.id : QUESTIONS[0].id;
+    selectAnswer(toApply, Number(key));
+  }
+});
+
+buildQuestions();
+recomputePreview();
+renderAll();
+
+/* optional: seed sample (uncomment to see sample data)
+(function seed(){
+  const all = readStorage();
+  for(let i=0;i<10;i++){
+    const d = new Date(); d.setDate(d.getDate()-i);
+    const k = d.toISOString().slice(0,10);
+    if(!all[k]){
+      const answers = {};
+      QUESTIONS.forEach(q=> answers[q.id] = Math.floor(Math.random()*4));
+      all[k] = {date:k, answers, total: Object.values(answers).reduce((a,b)=>a+b,0), createdAt: new Date().toISOString()};
+    }
+  }
+  writeStorage(all);
+  renderAll();
+})();
+*/
+
+</script>
+</body>
+</html>
